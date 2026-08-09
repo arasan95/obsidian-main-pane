@@ -1,0 +1,17 @@
+# Dependencies
+node_modules/
+
+# Runtime data (contains per-user workspace state)
+data.json
+
+# Build output (committed so the repo is directly installable)
+*.map
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
+
+# Misc
+*.log
+npm-debug.log*

@@ -1,0 +1,56 @@
+/* ------------------------------------------------------------------ */
+/* Main Pane indicator                                                */
+/* ------------------------------------------------------------------ */
+
+/*
+ * In Obsidian a "pane" is a TAB STRIP (.workspace-tabs). Each open tab
+ * inside it is a .workspace-leaf. The indicator is attached to the tab
+ * strip (getPaneContainer), so it stays fixed while you switch notes.
+ */
+
+/* Thin accent frame drawn around the whole pane (tab strip). */
+.workspace-tabs.is-main-pane {
+	position: relative;
+	box-shadow: inset 0 0 0 2px var(--interactive-accent, #8a5cf6);
+	outline: none;
+}
+
+/* Small badge in the bottom-right corner of the pane (kept clear of the tab bar). */
+.workspace-tabs.is-main-pane .main-pane-frame {
+	position: absolute;
+	bottom: 8px;
+	right: 10px;
+	z-index: 10;
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	padding: 2px 8px;
+	font-size: 10px;
+	line-height: 1.5;
+	color: var(--text-on-accent, #ffffff);
+	background-color: var(--interactive-accent, #8a5cf6);
+	border-radius: 999px;
+	pointer-events: none;
+	user-select: none;
+	opacity: 0.8;
+	white-space: nowrap;
+	box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+}
+
+/* Status bar indicator icon. */
+.main-pane-indicator {
+	color: var(--interactive-accent, #8a5cf6);
+	font-size: 12px;
+	line-height: 1;
+	cursor: default;
+}
+
+/* The status bar indicator doubles as a toggle for redirect mode. */
+.main-pane-indicator {
+	cursor: pointer;
+}
+
+.main-pane-indicator.is-disabled {
+	color: var(--text-muted, #999999);
+	opacity: 0.6;
+}

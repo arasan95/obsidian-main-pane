@@ -1,0 +1,28 @@
+{
+	"name": "main-pane",
+	"version": "1.1.0",
+	"description": "Route file opens to a designated Main Pane in Obsidian.",
+	"main": "main.js",
+	"type": "module",
+	"scripts": {
+		"dev": "node esbuild.config.mjs",
+		"build": "tsc -noEmit -skipLibCheck && node esbuild.config.mjs production",
+		"typecheck": "tsc -noEmit -skipLibCheck"
+	},
+	"devDependencies": {
+		"@types/node": "^20.11.0",
+		"builtin-modules": "^3.3.0",
+		"esbuild": "^0.20.0",
+		"obsidian": "latest",
+		"tslib": "^2.6.2",
+		"typescript": "^5.4.0"
+	},
+	"keywords": [
+		"obsidian",
+		"obsidian-plugin",
+		"pane",
+		"workspace",
+		"main-pane"
+	],
+	"license": "MIT"
+}
