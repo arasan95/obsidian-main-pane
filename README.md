@@ -144,11 +144,14 @@ with one click.
 4. **Tab reuse in the Main Pane.** If the file is already open in a tab of
    the Main Pane, the plugin switches to that tab instead of opening a
    duplicate; otherwise it opens a new tab in the Main Pane.
-5. **Cross-session identification is best-effort.** The Main Pane is saved by
+5. **Drag & drop targets the drop location.** Dropping a file/link onto a
+   specific pane opens it exactly there; the Main Pane redirect does not
+   apply to drag-and-drop.
+6. **Cross-session identification is best-effort.** The Main Pane is saved by
    Obsidian's semi-internal leaf id, which is stable within a session but may
    change after a full app restart. On restart the plugin reports `Not set`
    (re-promote via the auto-select option or the command) instead of erroring.
-6. **Main Pane should be a Markdown pane.** Opening a note into a
+7. **Main Pane should be a Markdown pane.** Opening a note into a
    Graph/Canvas/Bases pane relies on Obsidian's own navigation; when the
    current view cannot display the file, Obsidian opens a standard markdown
    leaf instead.

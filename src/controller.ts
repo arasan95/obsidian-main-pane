@@ -33,6 +33,8 @@ type GetLeafFn = (
 
 type DetachFn = (this: WorkspaceLeaf) => void;
 
+type HandleDropFn = (this: WorkspaceLeaf, ...args: unknown[]) => unknown;
+
 /**
  * Tracks the "main pane" (one tab strip) and routes file opens into it.
  *
@@ -53,6 +55,8 @@ export class MainPaneController extends Component {
 
 	/** Leaves created for split/pop-out requests; their next open is native. */
 	private nativeOpenLeaves = new WeakMap<WorkspaceLeaf, number>();
+	/** Leaves that received a drag-and-drop; their next open stays native. */
+	private dropTargetLeaves = new WeakMap<WorkspaceLeaf, number>();
 	/**
 	 * Empty leaves Obsidian created for a plain (non-Cmd) open while a
 	 * sidebar view (Backlinks, Search, Graph, …) was active. They are
@@ -63,6 +67,7 @@ export class MainPaneController extends Component {
 	private originalOpenFile: OpenFileFn | null = null;
 	private originalGetLeaf: GetLeafFn | null = null;
 	private originalDetach: DetachFn | null = null;
+	private originalHandleDrop: HandleDropFn | null = null;
 
 	constructor(
 		private plugin: MainPanePlugin,
@@ -155,6 +160,18 @@ export class MainPaneController extends Component {
 				return self.handleDetach(this, original);
 			};
 		}
+
+		const rawHandleDrop = leafProto.handleDrop;
+		if (typeof rawHandleDrop === "function") {
+			const original = rawHandleDrop as HandleDropFn;
+			this.originalHandleDrop = original;
+			leafProto.handleDrop = function (
+				this: WorkspaceLeaf,
+				...args: unknown[]
+			): unknown {
+				return self.handleDrop(this, args, original);
+			};
+		}
 	}
 
 	private restoreHooks(): void {
@@ -169,9 +186,41 @@ export class MainPaneController extends Component {
 		if (this.originalDetach) {
 			leafProto.detach = this.originalDetach;
 		}
+		if (this.originalHandleDrop) {
+			leafProto.handleDrop = this.originalHandleDrop;
+		}
 		this.originalOpenFile = null;
 		this.originalGetLeaf = null;
 		this.originalDetach = null;
+		this.originalHandleDrop = null;
+	}
+
+	/**
+	 * Record that a drag-and-drop targeted `leaf`. The open that follows
+	 * (via `openFile` / `openLinkText`) must stay in the drop target rather
+	 * than being redirected to the main pane.
+	 */
+	private handleDrop(
+		leaf: WorkspaceLeaf,
+		args: unknown[],
+		original: HandleDropFn,
+	): unknown {
+		try {
+			this.dropTargetLeaves.set(leaf, Date.now());
+			return original.apply(leaf, args);
+		} catch (e) {
+			console.warn("[main-pane] handleDrop interception failed", e);
+			return original.apply(leaf, args);
+		}
+	}
+
+	private consumeDropTargetTag(leaf: WorkspaceLeaf): boolean {
+		const taggedAt = this.dropTargetLeaves.get(leaf);
+		if (taggedAt === undefined) {
+			return false;
+		}
+		this.dropTargetLeaves.delete(leaf);
+		return Date.now() - taggedAt < NATIVE_OPEN_TAG_MS;
 	}
 
 	/**
@@ -330,6 +379,12 @@ export class MainPaneController extends Component {
 				return;
 			}
 			if (this.consumeNativeOpenTag(leaf)) {
+				await original.call(leaf, file, openState);
+				return;
+			}
+			// A drag-and-drop explicitly targets a leaf (the drop target):
+			// open there, even if that leaf is outside the main pane.
+			if (this.consumeDropTargetTag(leaf)) {
 				await original.call(leaf, file, openState);
 				return;
 			}

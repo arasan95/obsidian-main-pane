@@ -1,7 +1,7 @@
 {
 	"id": "main-pane",
 	"name": "Main Pane",
-	"version": "1.1.1",
+	"version": "1.1.2",
 	"minAppVersion": "1.5.0",
 	"description": "Designate one pane as your \"Main Pane\" and route file opens (links, switcher, explorer, search, backlinks, graph, new notes, and more) to that pane.",
 	"author": "arasan95",
