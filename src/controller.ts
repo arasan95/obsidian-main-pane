@@ -239,26 +239,20 @@ export class MainPaneController extends Component {
 				return leaf;
 			}
 
-			// "tab" / true, or a plain open from a sub-pane: create the new
-			// tab directly in the main pane.
-			if (kind === "tab" || !ws.activeLeaf || !this.isSamePane(ws.activeLeaf, main)) {
-				const created = this.createTabInMainPane(main);
-				if (created) {
-					return created;
-				}
-			}
-
-			// Fallback: let Obsidian pick a leaf, and remember any stray
-			// empty leaf it created so the open hook can clean it up.
+			// Let Obsidian / Open Tab Settings pick the leaf. The actual
+			// routing happens in handleOpenFile: if the picked leaf is
+			// outside the main pane, the open is redirected there (reusing
+			// an existing main-pane tab when possible), and any freshly
+			// created empty leaf is cleaned up afterwards.
 			try {
 				const before = this.snapshotLeafIds(ws);
 				const leaf = original.call(ws, newLeaf, direction);
-				if (leaf && this.isStrayEmptyLeaf(before, leaf, main)) {
+				if (leaf && this.isStrayEmptyLeaf(before, leaf, mainLeaf)) {
 					this.transientLeaves.add(leaf);
 				}
 				return leaf;
 			} catch (e) {
-				console.warn("[main-pane] getLeaf fallback failed", e);
+				console.warn("[main-pane] getLeaf failed", e);
 				return original.call(ws, newLeaf, direction);
 			}
 		} catch (e) {
@@ -340,9 +334,21 @@ export class MainPaneController extends Component {
 				return;
 			}
 			if (this.isSamePane(leaf, main)) {
-				// The target leaf is already inside the main pane. Obsidian
-				// only sets `active` when the leaf is the active one; force
-				// it so the view actually switches to the opened file.
+				// The target leaf is already inside the main pane. If the file
+				// is already open in another main-pane tab, switch to that
+				// tab instead of leaving the duplicate (the current leaf was
+				// freshly created empty by getLeaf).
+				const existing = this.findFileLeafInPane(file.path, main);
+				if (existing && existing !== leaf) {
+					this.activateLeaf(existing);
+					this.ensureActiveLeaf(existing);
+					if (this.isEmptyLeaf(leaf)) {
+						this.detachTransientLater(leaf);
+					}
+					return;
+				}
+				// Obsidian only sets `active` when the leaf is the active
+				// one; force it so the view actually switches.
 				const forced = { ...(openState ?? {}), active: true };
 				await original.call(leaf, file, forced);
 				this.ensureActiveLeaf(leaf);
@@ -419,6 +425,14 @@ export class MainPaneController extends Component {
 		if (!main) {
 			return null;
 		}
+		// If the file is already open in a tab of the main pane, switch to
+		// that tab instead of piling up duplicates.
+		const existing = this.findFileLeafInPane(file.path, main);
+		if (existing) {
+			this.activateLeaf(existing);
+			this.ensureActiveLeaf(existing);
+			return existing;
+		}
 		const newLeaf = this.createTabInMainPane(main);
 		if (newLeaf) {
 			try {
@@ -440,6 +454,37 @@ export class MainPaneController extends Component {
 			console.warn("[main-pane] main-leaf fallback failed", e);
 			return null;
 		}
+	}
+
+	/** True when the leaf's current view state points at `path`. */
+	private showsFile(leaf: WorkspaceLeaf, path: string): boolean {
+		try {
+			const f = (leaf.getViewState().state as { file?: unknown } | null)?.file;
+			return typeof f === "string" && f === path;
+		} catch {
+			return false;
+		}
+	}
+
+	/** First leaf inside `pane` (tab strip) that currently shows `path`. */
+	private findFileLeafInPane(
+		path: string,
+		pane: WorkspaceLeaf,
+	): WorkspaceLeaf | null {
+		let found: WorkspaceLeaf | null = null;
+		this.app.workspace.iterateAllLeaves((leaf) => {
+			if (found) {
+				return;
+			}
+			try {
+				if (this.showsFile(leaf, path) && this.isSamePane(leaf, pane)) {
+					found = leaf;
+				}
+			} catch {
+				/* ignore */
+			}
+		});
+		return found;
 	}
 
 	/** Bring the view to the given leaf so the opened file is visible. */

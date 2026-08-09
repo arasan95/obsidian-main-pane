@@ -141,8 +141,9 @@ with one click.
 3. **Not every open can be intercepted.** Surfaces that build their own leaves
    or views (pop-out windows created directly, hover previews) may bypass the
    routing.
-4. **New-tab behavior is always "new tab".** Opens are placed in a new tab of
-   the Main Pane rather than reusing the current tab there.
+4. **Tab reuse in the Main Pane.** If the file is already open in a tab of
+   the Main Pane, the plugin switches to that tab instead of opening a
+   duplicate; otherwise it opens a new tab in the Main Pane.
 5. **Cross-session identification is best-effort.** The Main Pane is saved by
    Obsidian's semi-internal leaf id, which is stable within a session but may
    change after a full app restart. On restart the plugin reports `Not set`
