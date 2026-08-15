@@ -16,7 +16,7 @@ export class MainPaneSettingTab extends PluginSettingTab {
 		const { containerEl } = this;
 		containerEl.empty();
 
-		new Setting(containerEl).setName("Main Pane").setHeading();
+		new Setting(containerEl).setName("Current Pane").setHeading();
 
 		new Setting(containerEl)
 			.setName("Current Main Pane")
@@ -111,7 +111,7 @@ export class MainPaneSettingTab extends PluginSettingTab {
 					}),
 			);
 
-		new Setting(containerEl).setName("When the Main Pane closes").setHeading();
+		new Setting(containerEl).setName("When the pane closes").setHeading();
 
 		new Setting(containerEl)
 			.setName("Automatically select a new Main Pane")
