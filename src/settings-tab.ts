@@ -16,7 +16,7 @@ export class MainPaneSettingTab extends PluginSettingTab {
 		const { containerEl } = this;
 		containerEl.empty();
 
-		containerEl.createEl("h2", { text: "Main Pane" });
+		new Setting(containerEl).setName("Main Pane").setHeading();
 
 		new Setting(containerEl)
 			.setName("Current Main Pane")
@@ -40,7 +40,7 @@ export class MainPaneSettingTab extends PluginSettingTab {
 				}),
 			);
 
-		containerEl.createEl("h2", { text: "Open behavior" });
+		new Setting(containerEl).setName("Open behavior").setHeading();
 
 		new Setting(containerEl)
 			.setName("Redirect opens to Main Pane")
@@ -70,7 +70,7 @@ export class MainPaneSettingTab extends PluginSettingTab {
 					}),
 			);
 
-		containerEl.createEl("h2", { text: "Indicator" });
+		new Setting(containerEl).setName("Indicator").setHeading();
 
 		new Setting(containerEl)
 			.setName("Show pane outline")
@@ -111,7 +111,7 @@ export class MainPaneSettingTab extends PluginSettingTab {
 					}),
 			);
 
-		containerEl.createEl("h2", { text: "When the Main Pane closes" });
+		new Setting(containerEl).setName("When the Main Pane closes").setHeading();
 
 		new Setting(containerEl)
 			.setName("Automatically select a new Main Pane")
