@@ -4,6 +4,9 @@ node_modules/
 # Runtime data (contains per-user workspace state)
 data.json
 
+# Local agent rules (not for public distribution)
+AGENTS.md
+
 # Build output (committed so the repo is directly installable)
 *.map
 

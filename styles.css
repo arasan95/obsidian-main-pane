@@ -10,13 +10,17 @@
 
 /* Thin accent frame drawn around the whole pane (tab strip). */
 .workspace-tabs.is-main-pane {
-	position: relative;
 	box-shadow: inset 0 0 0 2px var(--interactive-accent, #8a5cf6);
 	outline: none;
 }
 
+/* The badge needs an anchor; independent of the outline toggle. */
+.workspace-tabs.has-main-pane-badge {
+	position: relative;
+}
+
 /* Small badge in the bottom-right corner of the pane (kept clear of the tab bar). */
-.workspace-tabs.is-main-pane .main-pane-frame {
+.workspace-tabs .main-pane-frame {
 	position: absolute;
 	bottom: 8px;
 	right: 10px;

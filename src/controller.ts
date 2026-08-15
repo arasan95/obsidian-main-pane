@@ -26,10 +26,23 @@ type OpenFileFn = (
 	openState?: OpenViewState,
 ) => Promise<void>;
 
+type OpenLinkTextFn = (
+	this: Workspace,
+	linktext: string,
+	sourcePath: string,
+	newLeaf?: PaneType | boolean,
+	openState?: OpenViewState,
+) => Promise<void>;
+
 type GetLeafFn = (
 	newLeaf?: PaneType | boolean,
 	direction?: SplitDirection,
 ) => WorkspaceLeaf;
+
+type GetMostRecentLeafFn = (
+	this: Workspace,
+	container?: unknown,
+) => WorkspaceLeaf | null;
 
 type DetachFn = (this: WorkspaceLeaf) => void;
 
@@ -57,6 +70,11 @@ export class MainPaneController extends Component {
 	private nativeOpenLeaves = new WeakMap<WorkspaceLeaf, number>();
 	/** Leaves that received a drag-and-drop; their next open stays native. */
 	private dropTargetLeaves = new WeakMap<WorkspaceLeaf, number>();
+	/** Tab strips (`.workspace-tabs`) that received a drag-and-drop. */
+	private dropTargetPanes = new WeakMap<HTMLElement, number>();
+	/** Timestamp of the most recent document-level drop event. */
+	private lastDropAt = 0;
+	private dropHandler: ((e: DragEvent) => void) | null = null;
 	/**
 	 * Empty leaves Obsidian created for a plain (non-Cmd) open while a
 	 * sidebar view (Backlinks, Search, Graph, …) was active. They are
@@ -65,9 +83,14 @@ export class MainPaneController extends Component {
 	private transientLeaves = new WeakSet<WorkspaceLeaf>();
 
 	private originalOpenFile: OpenFileFn | null = null;
+	private originalOpenLinkText: OpenLinkTextFn | null = null;
 	private originalGetLeaf: GetLeafFn | null = null;
+	private originalGetMostRecentLeaf: GetMostRecentLeafFn | null = null;
 	private originalDetach: DetachFn | null = null;
 	private originalHandleDrop: HandleDropFn | null = null;
+
+	/** Nesting depth for operations that should prefer the main pane. */
+	private redirectingOpenDepth = 0;
 
 	constructor(
 		private plugin: MainPanePlugin,
@@ -109,12 +132,121 @@ export class MainPaneController extends Component {
 		);
 
 		this.installHooks();
+		this.installDomDropDetection();
 		this.renderIndicator();
 	}
 
 	onunload(): void {
 		this.removeIndicator();
 		this.restoreHooks();
+	}
+
+	// ------------------------------------------------------------------
+	// Drag & drop
+	// ------------------------------------------------------------------
+
+	/**
+	 * Observe drag-and-drop at the document level (capture phase). Obsidian
+	 * opens dropped files through the drop target's `openFile`/`openLinkText`
+	 * (a leaf's `handleDrop`, or a tab strip's `handleDrop` which creates a
+	 * new leaf then calls `openLinkText`). Recording the drop target here
+	 * lets the open hook keep the open in that pane instead of redirecting
+	 * it to the main pane.
+	 */
+	private installDomDropDetection(): void {
+		this.dropHandler = (e: DragEvent) => {
+			this.onDropCapture(e);
+		};
+		document.addEventListener("drop", this.dropHandler, true);
+		this.register(() => {
+			if (this.dropHandler) {
+				document.removeEventListener(
+					"drop",
+					this.dropHandler as EventListener,
+					true,
+				);
+				this.dropHandler = null;
+			}
+		});
+	}
+
+	private onDropCapture(e: DragEvent): void {
+		try {
+			this.lastDropAt = Date.now();
+			const target = e.target as HTMLElement | null;
+			if (!target?.closest) {
+				return;
+			}
+			// Dropped directly onto a leaf.
+			const leafEl = target.closest(".workspace-leaf") as HTMLElement | null;
+			if (leafEl) {
+				const leaf = this.findLeafByEl(leafEl);
+				if (leaf) {
+					this.dropTargetLeaves.set(leaf, Date.now());
+				}
+			}
+			// Dropped onto a tab strip (a new leaf may be created there).
+			const tabsEl = target.closest(".workspace-tabs") as HTMLElement | null;
+			if (tabsEl) {
+				this.dropTargetPanes.set(tabsEl, Date.now());
+				this.app.workspace.iterateAllLeaves((leaf) => {
+					try {
+						const container = this.getLeafContainer(leaf);
+						if (container && tabsEl.contains(container)) {
+							this.dropTargetLeaves.set(leaf, Date.now());
+						}
+					} catch {
+						/* ignore */
+					}
+				});
+			}
+		} catch (e) {
+			console.warn("[main-pane] drop detection failed", e);
+		}
+	}
+
+	private findLeafByEl(el: HTMLElement): WorkspaceLeaf | null {
+		let found: WorkspaceLeaf | null = null;
+		this.app.workspace.iterateAllLeaves((leaf) => {
+			if (found) {
+				return;
+			}
+			try {
+				if (this.getLeafContainer(leaf) === el) {
+					found = leaf;
+				}
+			} catch {
+				/* ignore */
+			}
+		});
+		return found;
+	}
+
+	/**
+	 * True when `leaf` is the target of a recent drag-and-drop (or was
+	 * created by one), so its open must stay where the user dropped it.
+	 */
+	private isDropOpen(leaf: WorkspaceLeaf): boolean {
+		if (this.consumeDropTargetTag(leaf)) {
+			return true;
+		}
+		// A drop just happened: the following open is the drop's own open.
+		if (Date.now() - this.lastDropAt < NATIVE_OPEN_TAG_MS) {
+			return true;
+		}
+		// A new leaf created inside a tab strip that received the drop.
+		try {
+			const parent = leaf.parent as unknown as { containerEl?: HTMLElement } | null;
+			if (parent?.containerEl) {
+				const at = this.dropTargetPanes.get(parent.containerEl);
+				if (at !== undefined && Date.now() - at < NATIVE_OPEN_TAG_MS) {
+					return true;
+				}
+			}
+		} catch {
+			/* ignore */
+		}
+		return false;
 	}
 
 	// ------------------------------------------------------------------
@@ -139,6 +271,28 @@ export class MainPaneController extends Component {
 			};
 		}
 
+		const rawOpenLinkText = wsProto.openLinkText;
+		if (typeof rawOpenLinkText === "function") {
+			const original = rawOpenLinkText as OpenLinkTextFn;
+			this.originalOpenLinkText = original;
+			wsProto.openLinkText = function (
+				this: Workspace,
+				linktext: string,
+				sourcePath: string,
+				newLeaf?: PaneType | boolean,
+				openState?: OpenViewState,
+			): Promise<void> {
+				return self.handleOpenLinkText(
+					this,
+					linktext,
+					sourcePath,
+					newLeaf,
+					openState,
+					original,
+				);
+			};
+		}
+
 		const rawGetLeaf = wsProto.getLeaf;
 		if (typeof rawGetLeaf === "function") {
 			const original = rawGetLeaf as GetLeafFn;
@@ -149,6 +303,18 @@ export class MainPaneController extends Component {
 				direction?: SplitDirection,
 			): WorkspaceLeaf {
 				return self.handleGetLeaf(this, newLeaf, direction, original);
+			};
+		}
+
+		const rawGetMostRecentLeaf = wsProto.getMostRecentLeaf;
+		if (typeof rawGetMostRecentLeaf === "function") {
+			const original = rawGetMostRecentLeaf as GetMostRecentLeafFn;
+			this.originalGetMostRecentLeaf = original;
+			wsProto.getMostRecentLeaf = function (
+				this: Workspace,
+				container?: unknown,
+			): WorkspaceLeaf | null {
+				return self.handleGetMostRecentLeaf(this, container, original);
 			};
 		}
 
@@ -180,8 +346,14 @@ export class MainPaneController extends Component {
 			leafProto.openFile = this.originalOpenFile;
 		}
 		const wsProto = Workspace.prototype as unknown as Record<string, unknown>;
+		if (this.originalOpenLinkText) {
+			wsProto.openLinkText = this.originalOpenLinkText;
+		}
 		if (this.originalGetLeaf) {
 			wsProto.getLeaf = this.originalGetLeaf;
+		}
+		if (this.originalGetMostRecentLeaf) {
+			wsProto.getMostRecentLeaf = this.originalGetMostRecentLeaf;
 		}
 		if (this.originalDetach) {
 			leafProto.detach = this.originalDetach;
@@ -190,7 +362,9 @@ export class MainPaneController extends Component {
 			leafProto.handleDrop = this.originalHandleDrop;
 		}
 		this.originalOpenFile = null;
+		this.originalOpenLinkText = null;
 		this.originalGetLeaf = null;
+		this.originalGetMostRecentLeaf = null;
 		this.originalDetach = null;
 		this.originalHandleDrop = null;
 	}
@@ -288,11 +462,18 @@ export class MainPaneController extends Component {
 				return leaf;
 			}
 
-			// Let Obsidian / Open Tab Settings pick the leaf. The actual
-			// routing happens in handleOpenFile: if the picked leaf is
-			// outside the main pane, the open is redirected there (reusing
-			// an existing main-pane tab when possible), and any freshly
-			// created empty leaf is cleaned up afterwards.
+			// Let Obsidian / Open Tab Settings pick the leaf, but first make
+			// the main leaf the most recent one. Open Tab Settings chooses
+			// the target tab group from getMostRecentLeaf(), so this makes it
+			// create the new tab directly in the main pane instead of a
+			// visible empty tab in the currently active sub-pane. The actual
+			// routing still happens in handleOpenFile: if the picked leaf is
+			// outside the main pane, the open is redirected there, and any
+			// freshly created empty leaf is cleaned up as a fallback.
+			const withTime = mainLeaf as unknown as { activeTime?: number };
+			const previousActiveTime = withTime.activeTime;
+			withTime.activeTime = Date.now() + 1000;
+			this.redirectingOpenDepth++;
 			try {
 				const before = this.snapshotLeafIds(ws);
 				const leaf = original.call(ws, newLeaf, direction);
@@ -303,11 +484,76 @@ export class MainPaneController extends Component {
 			} catch (e) {
 				console.warn("[main-pane] getLeaf failed", e);
 				return original.call(ws, newLeaf, direction);
+			} finally {
+				this.redirectingOpenDepth--;
+				withTime.activeTime = previousActiveTime;
 			}
 		} catch (e) {
 			console.warn("[main-pane] getLeaf interception failed", e);
 		}
 		return original.call(ws, newLeaf, direction);
+	}
+
+	/**
+	 * While Main Pane is routing an open, make `getMostRecentLeaf()` return
+	 * a leaf in the main pane. Open Tab Settings uses this method to decide
+	 * which tab group receives a new tab, so this is more deterministic than
+	 * relying on `activeTime` alone.
+	 */
+	private handleGetMostRecentLeaf(
+		ws: Workspace,
+		container: unknown,
+		original: GetMostRecentLeafFn,
+	): WorkspaceLeaf | null {
+		if (this.redirectingOpenDepth > 0 && container === undefined) {
+			const main = this.getMainLeaf();
+			if (main && this.getSettings().redirectOpensInMainPane) {
+				return main;
+			}
+		}
+		return original.call(ws, container);
+	}
+
+	/**
+	 * Bias the main leaf to be Obsidian's most recent leaf while the link
+	 * open resolves. Open Tab Settings selects its target tab group from
+	 * `getMostRecentLeaf()`, so this keeps the new tab out of the active
+	 * sub-pane before `openFile` redirects the actual note to the main pane.
+	 */
+	private async handleOpenLinkText(
+		ws: Workspace,
+		linktext: string,
+		sourcePath: string,
+		newLeaf: PaneType | boolean | undefined,
+		openState: OpenViewState | undefined,
+		original: OpenLinkTextFn,
+	): Promise<void> {
+		const main = this.getMainLeaf();
+		const settings = this.getSettings();
+		if (!main || !settings.redirectOpensInMainPane) {
+			return original.call(ws, linktext, sourcePath, newLeaf, openState);
+		}
+		const kind = this.normalizePaneType(newLeaf);
+		if (kind === "split" || kind === "window") {
+			return original.call(ws, linktext, sourcePath, newLeaf, openState);
+		}
+
+		const withTime = main as unknown as { activeTime?: number };
+		const previousActiveTime = withTime.activeTime;
+		withTime.activeTime = Date.now() + 1000;
+		this.redirectingOpenDepth++;
+		try {
+			return await original.call(
+				ws,
+				linktext,
+				sourcePath,
+				newLeaf,
+				openState,
+			);
+		} finally {
+			this.redirectingOpenDepth--;
+			withTime.activeTime = previousActiveTime;
+		}
 	}
 
 	/**
@@ -382,9 +628,9 @@ export class MainPaneController extends Component {
 				await original.call(leaf, file, openState);
 				return;
 			}
-			// A drag-and-drop explicitly targets a leaf (the drop target):
-			// open there, even if that leaf is outside the main pane.
-			if (this.consumeDropTargetTag(leaf)) {
+			// A drag-and-drop explicitly targets a leaf or tab strip: open
+			// there, even if that target is outside the main pane.
+			if (this.isDropOpen(leaf)) {
 				await original.call(leaf, file, openState);
 				return;
 			}
@@ -1059,7 +1305,7 @@ export class MainPaneController extends Component {
 		this.removeStatusBarIndicator();
 		const leaf = this.getMainLeaf();
 		const s = this.getSettings();
-		if (!s.showIndicator || !leaf) {
+		if (!s.showStatusBarIcon || !leaf) {
 			return;
 		}
 		try {
@@ -1097,20 +1343,26 @@ export class MainPaneController extends Component {
 			.querySelectorAll(".is-main-pane")
 			.forEach((el) => el.removeClass("is-main-pane"));
 		document
+			.querySelectorAll(".has-main-pane-badge")
+			.forEach((el) => el.removeClass("has-main-pane-badge"));
+		document
 			.querySelectorAll(".main-pane-frame")
 			.forEach((el) => el.remove());
 		const leaf = this.getMainLeaf();
 		const s = this.getSettings();
-		if (!leaf || !s.showIndicator) {
+		if (!leaf || (!s.showPaneOutline && !s.showPaneBadge)) {
 			return;
 		}
 		const paneEl = this.getPaneContainer(leaf);
 		if (!paneEl) {
 			return;
 		}
-		paneEl.addClass("is-main-pane");
-		const frame = paneEl.createDiv({ cls: "main-pane-frame" });
-		frame.setText("◉ Main Pane");
+		paneEl.toggleClass("is-main-pane", s.showPaneOutline);
+		if (s.showPaneBadge) {
+			paneEl.addClass("has-main-pane-badge");
+			const frame = paneEl.createDiv({ cls: "main-pane-frame" });
+			frame.setText("◉ Main Pane");
+		}
 	}
 
 	private removeIndicator(): void {
@@ -1118,6 +1370,9 @@ export class MainPaneController extends Component {
 		document
 			.querySelectorAll(".is-main-pane")
 			.forEach((el) => el.removeClass("is-main-pane"));
+		document
+			.querySelectorAll(".has-main-pane-badge")
+			.forEach((el) => el.removeClass("has-main-pane-badge"));
 		document
 			.querySelectorAll(".main-pane-frame")
 			.forEach((el) => el.remove());

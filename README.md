@@ -84,7 +84,10 @@ instead.
   and similar plugins.
 
 ### Indicator
-- **Show indicator** — accent outline + `◉ Main Pane` badge + status bar icon.
+- **Show pane outline** — colored outline around the Main Pane.
+- **Show pane badge** — the `◉ Main Pane` badge inside the pane.
+- **Show status bar icon** — the `◉` icon in the status bar (clicking it
+  still toggles redirect mode).
 
 ### When the Main Pane closes
 - **Automatically select a new Main Pane** — off: plain Clear; on: promote the

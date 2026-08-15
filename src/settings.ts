@@ -9,8 +9,12 @@ export interface MainPaneSettings {
 	/** Redirect newly created notes to the main pane. */
 	openNewlyCreatedFilesInMainPane: boolean;
 
-	/** Show a visual indicator on the main pane. */
-	showIndicator: boolean;
+	/** Show a colored outline around the main pane. */
+	showPaneOutline: boolean;
+	/** Show the "◉ Main Pane" badge inside the pane. */
+	showPaneBadge: boolean;
+	/** Show the ◉ icon in the status bar (also toggles redirect mode). */
+	showStatusBarIcon: boolean;
 	/** When the main pane is closed, automatically promote the most recent leaf. */
 	autoSelectNewMainPane: boolean;
 
@@ -33,7 +37,9 @@ export interface MainPaneSettings {
 export const DEFAULT_SETTINGS: MainPaneSettings = {
 	redirectOpensInMainPane: true,
 	openNewlyCreatedFilesInMainPane: true,
-	showIndicator: true,
+	showPaneOutline: true,
+	showPaneBadge: true,
+	showStatusBarIcon: true,
 	autoSelectNewMainPane: false,
 	mainLeafId: null,
 	mainPaneStripId: null,
@@ -65,10 +71,20 @@ export function migrateSettings(
 	}
 	const raw = data as Record<string, unknown>;
 	const hasLegacy = LEGACY_LINK_TOGGLES.some((key) => key in raw);
-	if (!hasLegacy) {
-		return { settings: { ...raw }, changed: false };
-	}
+	let changed = false;
 	const settings: Record<string, unknown> = { ...raw };
+	// Legacy indicator toggle → three finer-grained toggles.
+	if ("showIndicator" in settings && !("showPaneOutline" in settings)) {
+		const show = settings.showIndicator === true;
+		settings.showPaneOutline = show;
+		settings.showPaneBadge = show;
+		settings.showStatusBarIcon = show;
+		delete settings.showIndicator;
+		changed = true;
+	}
+	if (!hasLegacy) {
+		return { settings, changed };
+	}
 	const anyLegacyOn = LEGACY_LINK_TOGGLES.some((key) => raw[key] === true);
 	const existing =
 		typeof settings.redirectOpensInMainPane === "boolean"

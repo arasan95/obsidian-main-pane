@@ -73,13 +73,39 @@ export class MainPaneSettingTab extends PluginSettingTab {
 		containerEl.createEl("h2", { text: "Indicator" });
 
 		new Setting(containerEl)
-			.setName("Show indicator")
-			.setDesc("Show a thin outline and a small “◉ Main Pane” badge on the main pane, plus a status bar icon.")
+			.setName("Show pane outline")
+			.setDesc("Draw a colored outline around the Main Pane so you can see where opens will go.")
 			.addToggle((t) =>
 				t
-					.setValue(this.plugin.settings.showIndicator)
+					.setValue(this.plugin.settings.showPaneOutline)
 					.onChange(async (value) => {
-						this.plugin.settings.showIndicator = value;
+						this.plugin.settings.showPaneOutline = value;
+						await this.plugin.saveSettings();
+						this.controller.renderIndicator();
+					}),
+			);
+
+		new Setting(containerEl)
+			.setName("Show pane badge")
+			.setDesc("Show the small “◉ Main Pane” badge inside the pane.")
+			.addToggle((t) =>
+				t
+					.setValue(this.plugin.settings.showPaneBadge)
+					.onChange(async (value) => {
+						this.plugin.settings.showPaneBadge = value;
+						await this.plugin.saveSettings();
+						this.controller.renderIndicator();
+					}),
+			);
+
+		new Setting(containerEl)
+			.setName("Show status bar icon")
+			.setDesc("Show the ◉ icon in the status bar. Clicking it still toggles redirect mode.")
+			.addToggle((t) =>
+				t
+					.setValue(this.plugin.settings.showStatusBarIcon)
+					.onChange(async (value) => {
+						this.plugin.settings.showStatusBarIcon = value;
 						await this.plugin.saveSettings();
 						this.controller.renderIndicator();
 					}),
