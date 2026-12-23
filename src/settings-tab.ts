@@ -30,12 +30,14 @@ export class MainPaneSettingTab extends PluginSettingTab {
 					.setCta()
 					.onClick(() => {
 						this.controller.setCurrentAsMain();
+						this.plugin.refreshRelatedViews();
 						this.display();
 					}),
 			)
 			.addButton((btn) =>
 				btn.setButtonText("Clear Main Pane").onClick(() => {
 					this.controller.clearMain();
+					this.plugin.refreshRelatedViews();
 					this.display();
 				}),
 			);
@@ -69,6 +71,37 @@ export class MainPaneSettingTab extends PluginSettingTab {
 						await this.plugin.saveSettings();
 					}),
 			);
+
+		new Setting(containerEl).setName("Related views").setHeading();
+
+		new Setting(containerEl)
+			.setName("Follow Main Pane (関連リンク・アウトライン追従)")
+			.setDesc("メインペインのノートを右側の Related.base とアウトラインに反映します。オフにすると追従を解除します。")
+			.addToggle(t => t.setValue(this.plugin.settings.followRelatedViews).onChange(async value => {
+				this.plugin.settings.followRelatedViews = value;
+				this.plugin.applyFollowSettings();
+				await this.plugin.saveSettings();
+			}));
+
+		new Setting(containerEl)
+			.setName("Related Base path (関連Baseのパス)")
+			.setDesc("保管庫からの相対パス。空欄の場合、開いている Related.base を追従させます。")
+			.addText(t => t.setPlaceholder("Related.base").setValue(this.plugin.settings.relatedBasePath).onChange(async value => {
+				this.plugin.settings.relatedBasePath = value.trim();
+				await this.plugin.saveSettings();
+				this.plugin.refreshRelatedViews();
+			}));
+
+		new Setting(containerEl).setName("Right split").setHeading();
+
+		new Setting(containerEl)
+			.setName("Show Right Split Button (右側の開閉ボタン)")
+			.setDesc("境界線のクリック・ドラッグ用取っ手を表示します。オフにしても Toggle Right Split コマンドとホットキーは利用できます。")
+			.addToggle(t => t.setValue(this.plugin.settings.showRightSplitButton).onChange(async value => {
+				this.plugin.settings.showRightSplitButton = value;
+				this.plugin.applyRightSplitButton();
+				await this.plugin.saveSettings();
+			}));
 
 		new Setting(containerEl).setName("Indicator").setHeading();
 

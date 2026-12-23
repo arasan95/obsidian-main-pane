@@ -17,6 +17,12 @@ export interface MainPaneSettings {
 	showStatusBarIcon: boolean;
 	/** When the main pane is closed, automatically promote the most recent leaf. */
 	autoSelectNewMainPane: boolean;
+	/** Follow the designated main pane in Related.base and non-sidebar outlines. */
+	followRelatedViews: boolean;
+	/** Optional vault-relative canonical Related.base path. */
+	relatedBasePath: string;
+	/** Show the right split click/drag handle. */
+	showRightSplitButton: boolean;
 
 	/** Persisted identifier of the current main leaf (restored on reload when possible). */
 	mainLeafId: string | null;
@@ -41,6 +47,9 @@ export const DEFAULT_SETTINGS: MainPaneSettings = {
 	showPaneBadge: true,
 	showStatusBarIcon: true,
 	autoSelectNewMainPane: false,
+	followRelatedViews: true,
+	relatedBasePath: "",
+	showRightSplitButton: true,
 	mainLeafId: null,
 	mainPaneStripId: null,
 	mainPaneLeafIds: [],

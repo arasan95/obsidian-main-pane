@@ -58,3 +58,48 @@
 	color: var(--text-muted, #999999);
 	opacity: 0.6;
 }
+
+/* Original inline split widths and leaf instances remain untouched. */
+.workspace-split.mod-root.main-pane-right-collapsed > .main-pane-split-right {
+    display: none !important;
+}
+.workspace-split.mod-root.main-pane-right-collapsed > .main-pane-split-left {
+    flex: 1 1 0% !important;
+    width: auto !important;
+    max-width: none !important;
+    min-width: 0 !important;
+}
+.workspace-split.mod-root.main-pane-right-collapsed > .main-pane-split-left > .workspace-leaf-resize-handle,
+.workspace-split.mod-root.main-pane-right-collapsed > .workspace-leaf-resize-handle { display: none !important; }
+body > .main-pane-right-toggle {
+    position: fixed;
+    z-index: 30;
+    transform: translate(-50%, -50%);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 46px;
+    padding: 0;
+    border: 1px solid var(--background-modifier-border);
+    border-radius: 8px;
+    background: var(--background-secondary);
+    color: var(--text-muted);
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.14);
+    font-size: 22px;
+    line-height: 1;
+    cursor: ew-resize;
+    touch-action: none;
+    user-select: none;
+}
+body > .main-pane-right-toggle:hover,
+body > .main-pane-right-toggle:focus-visible { color: var(--interactive-accent); border-color: var(--interactive-accent); }
+body > .main-pane-right-toggle.is-collapsed { color: var(--interactive-accent); }
+body > .main-pane-right-toggle[hidden], body > .main-pane-right-drag-guide[hidden] { display: none !important; }
+body > .main-pane-right-drag-guide {
+    position: fixed;
+    width: 2px;
+    z-index: 29;
+    background: var(--interactive-accent);
+    pointer-events: none;
+}

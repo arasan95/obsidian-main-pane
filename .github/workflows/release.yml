@@ -21,8 +21,9 @@ jobs:
 
       - name: Build
         run: |
-          npm install
+          npm ci
           npm run build
+          git diff --exit-code -- main.js
 
       - name: Release
         env:
@@ -31,7 +32,12 @@ jobs:
           mkdir -p release
           cp main.js manifest.json styles.css release/
           cd release
-          gh release create "$GITHUB_REF_NAME" main.js manifest.json styles.css \
-            --repo "$GITHUB_REPOSITORY" \
-            --generate-notes \
-            --title "$GITHUB_REF_NAME"
+          if [ -f "../release-notes/$GITHUB_REF_NAME.md" ]; then
+            gh release create "$GITHUB_REF_NAME" main.js manifest.json styles.css \
+              --repo "$GITHUB_REPOSITORY" --verify-tag \
+              --notes-file "../release-notes/$GITHUB_REF_NAME.md" --title "Main Pane $GITHUB_REF_NAME"
+          else
+            gh release create "$GITHUB_REF_NAME" main.js manifest.json styles.css \
+              --repo "$GITHUB_REPOSITORY" --verify-tag \
+              --generate-notes --title "Main Pane $GITHUB_REF_NAME"
+          fi

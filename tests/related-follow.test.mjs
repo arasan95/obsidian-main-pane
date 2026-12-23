@@ -1,0 +1,53 @@
+import assert from "node:assert/strict";
+import { buildSync } from "esbuild";
+const result=buildSync({entryPoints:["src/related-follow.ts"],bundle:true,write:false,format:"esm",platform:"node"});
+const {RelatedFollower}=await import("data:text/javascript;base64,"+Buffer.from(result.outputFiles[0].text).toString("base64"));
+const settingsCode=buildSync({entryPoints:["src/settings.ts"],bundle:true,write:false,format:"esm",platform:"node"});
+const {DEFAULT_SETTINGS}=await import("data:text/javascript;base64,"+Buffer.from(settingsCode.outputFiles[0].text).toString("base64"));
+assert.equal(DEFAULT_SETTINGS.followRelatedViews,true);
+assert.equal(DEFAULT_SETTINGS.showRightSplitButton,true);
+const file=path=>({path,name:path.split("/").pop(),extension:path.split(".").pop()});
+const a=file("a.md"),b=file("b.md"),other=file("outside.md"),related=file("Related.base");
+function leaf(type,f,main=false,sidebar=false,pinned=false){
+  return {main,sidebar,pinned,view:{file:f,getViewType:()=>type},setPinned(v){this.pinned=v},async setViewState(s){this.view.file=file(s.state.file);this.changes=(this.changes||[]).concat(s);}};
+}
+const left=leaf("markdown",a,true),left2=leaf("markdown",b,true),right=leaf("bases",related),outline=leaf("outline",other),side=leaf("outline",other,false,true),otherbase=leaf("bases",file("Other.base"));
+let calls=[];
+const controller={updateCurrentFile(f,...rest){calls.push([this,f,...rest]);}};
+right.view.controller=controller;
+const original=controller.updateCurrentFile;
+const otherOriginal=()=>{};
+otherbase.view.controller={updateCurrentFile:otherOriginal};
+let active=left,legacy=false,path="";
+const list=[left,left2,right,outline,side,otherbase];
+const follower=new RelatedFollower({leaves:()=>list,active:()=>active,isMain:l=>l.main,isSidebar:l=>l.sidebar,basePath:()=>path,baseExists:p=>p==="folder/Related.base",legacyActive:()=>legacy});
+const flush=()=>new Promise(r=>setTimeout(r,20));
+follower.setEnabled(true);await flush();
+assert.equal(controller.updateCurrentFile===original,false);
+assert.equal(calls.at(-1)[1],a);
+assert.equal(outline.view.file.path,a.path);
+assert.equal(outline.pinned,true);assert.equal(right.pinned,true);assert.equal(side.pinned,false);
+assert.equal(otherbase.view.controller.updateCurrentFile,otherOriginal);
+assert.equal(outline.changes.at(-1).active,false);
+active=right;follower.refresh();await flush();
+controller.updateCurrentFile(other,"context");assert.deepEqual(calls.at(-1),[controller,a,"context"]);
+active=left2;follower.refresh();await flush();assert.equal(calls.at(-1)[1],b);assert.equal(outline.view.file.path,b.path);
+follower.setEnabled(false);
+assert.equal(controller.updateCurrentFile,original);assert.equal(outline.pinned,false);assert.equal(right.pinned,false);
+controller.updateCurrentFile(other);assert.equal(calls.at(-1)[1],other);
+const oldCount=outline.changes.length;active=left;follower.refresh();await flush();assert.equal(outline.changes.length,oldCount);
+follower.setEnabled(true);await flush();assert.notEqual(controller.updateCurrentFile,original);assert.equal(calls.at(-1)[1],a);
+legacy=true;follower.refresh();await flush();assert.equal(controller.updateCurrentFile,original);
+legacy=false;path="folder/Related.base";follower.refresh();await flush();await flush();assert.equal(right.view.file.path,path);assert.equal(right.changes.at(-1).active,false);
+assert.notEqual(controller.updateCurrentFile,original);assert.equal(otherbase.view.controller.updateCurrentFile,otherOriginal);
+follower.dispose();assert.equal(controller.updateCurrentFile,original);assert.equal(right.pinned,false);
+// A pre-pinned view is user/legacy state, not owned by this follower.
+right.pinned=true;path="";right.view.file=related;const next=new RelatedFollower({leaves:()=>list,active:()=>left,isMain:l=>l.main,isSidebar:l=>l.sidebar,basePath:()=>path,baseExists:()=>false,legacyActive:()=>false});
+next.setEnabled(true);await flush();next.setEnabled(false);assert.equal(right.pinned,true);
+assert.equal(controller.updateCurrentFile,original);
+// Recognize the predecessor's orphan wrapper without stacking a second one.
+const plugin={lastMainFile:a};const orphan=function(){return original(plugin.lastMainFile)};
+controller.updateCurrentFile=orphan;next.setEnabled(true);await flush();
+assert.equal(controller.updateCurrentFile,orphan);next.dispose();
+assert.equal(controller.updateCurrentFile,orphan);
+console.log("PASS defaults, main-only follow, preserved unrelated views, outline no focus, off restores methods and owned pins, legacy guard, explicit path");

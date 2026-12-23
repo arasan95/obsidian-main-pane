@@ -1,7 +1,6 @@
 # Main Pane
 
-Designate one pane as your **Main Pane**, and route file-open operations to
-it.
+Designate one pane as your **Main Pane**, route file-open operations to it, and keep a flexible reference area alongside your working notes.
 
 In a common setup the workspace is split left/right:
 
@@ -31,6 +30,9 @@ plugins, …), the file opens up in your chosen Main Pane.
 - **Visual indicator** — a thin accent outline + small `◉ Main Pane` badge on
   the pane, plus a status bar icon. Toggleable (`Settings → Indicator → Show
   indicator`).
+- **Collapse the right split (desktop)** — click the divider handle, drag it right to collapse and left to restore, or use the Toggle Right Split command. This keeps open tabs and nested groups intact and leaves both sidebars alone.
+- **Related views follow the main note** — keep an open Related.base and non-sidebar Outline views aligned with the note in the Main Pane, even when focus moves elsewhere. Enabled by default; turn it off independently of link routing.
+- **Independent controls** — toggle the related-view follower and right-split handle in settings. The right-split hotkey remains available when the handle is hidden.
 - **Robust lifecycle** — if the Main Pane is closed, the designation is
   cleared silently (no errors). An optional setting auto-promotes the most
   recently used pane.
@@ -41,7 +43,7 @@ Obsidian 1.13+ funnels essentially every file-open surface through
 `WorkspaceLeaf.openFile()` (links resolve to it via `workspace.openLinkText`
 → `leaf.openLinkText`, and the File Explorer, Search, Backlinks, Graph,
 Quick Switcher, new notes, and other plugins call it directly). The plugin
-uses two official mechanisms:
+uses two workspace hooks:
 
 1. **Route the open.** `WorkspaceLeaf.openFile` is wrapped. When Obsidian is
    about to navigate a leaf outside the Main Pane, the file is opened in a
@@ -135,9 +137,6 @@ with one click.
 
 ## Limitations
 
-1. **Drag & drop onto a specific tab strip.** The file opens in the Main Pane
-   (as designed), but an empty tab may remain in the strip it was dropped
-   onto.
 2. **Empty placeholder tab.** Closing the last note tab of the Main Pane
    leaves an empty tab in that pane so the pane survives. Close that tab to
    remove the pane (and the designation).
@@ -185,3 +184,13 @@ hack" rule and document any new limitation in this README.
 ## License
 
 MIT — see [LICENSE](LICENSE).
+
+
+## Toggle the right split (desktop)
+
+Click the center divider handle to hide/show the right side, or drag the handle right to hide and left to restore. The normal divider above and below still resizes panes. Assign a hotkey to Main Pane: Toggle Right Split (右側の表示切替). Both sidebars, tabs, nested splits and original widths stay intact. The collapse is temporary and resets on workspace replacement or plugin unload.
+
+
+## Related views and divider settings
+
+Related views follow the designated main pane by default. Disable Follow Main Pane in settings to remove the follower hooks without affecting link routing. By default any open Related.base is followed; a specific vault-relative path can be set. Non-sidebar outline views also follow the selected note. Disable Show Right Split Button to hide the divider handle while retaining the toggle command. If upgrading from the standalone Related Base Follow Main plugin, disable that plugin and restart Obsidian before using the integrated follower; its older hooks do not clean up on unload. No notes are modified by these settings.

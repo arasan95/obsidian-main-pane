@@ -1,0 +1,58 @@
+import assert from "node:assert/strict";
+import { buildSync } from "esbuild";
+import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
+import { mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import { setTimeout as sleep } from "node:timers/promises";
+const chrome = ["C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe","C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe"].find(existsSync);
+assert(chrome,"Chromium required");
+const dir=await mkdtemp(join(tmpdir(),"main-pane-test-"));
+const code=buildSync({entryPoints:["src/right-split.ts"],write:false,bundle:true,format:"iife",globalName:"PaneTest"}).outputFiles[0].text;
+const css=await readFile("styles.css","utf8");
+const file=join(dir,"fixture.html");
+await writeFile(file,"<!doctype html><meta charset=utf-8><style>body{margin:0;display:flex;width:100vw;height:100vh;--background-secondary:#ddd;--text-muted:#444;--interactive-accent:#895;--background-modifier-border:#aaa}.sidebar{width:150px;flex:none;background:#eee}.workspace-split{display:flex;min-width:0}.mod-horizontal{flex-direction:column}.workspace-tabs{min-width:0;background:#ddd}.mod-root{flex:1;position:relative}.workspace-leaf-resize-handle{position:absolute;width:4px;height:100%;right:0}.workspace-tabs input{width:100%}</style><style>"+css+"</style><div id=ls class=sidebar>Left sidebar</div><div id=root class='workspace-split mod-root mod-vertical'><div id=left class=workspace-tabs style='flex:3;position:relative'><input id=input value='unsaved draft'><div class=workspace-leaf-resize-handle></div></div><div id=right class='workspace-split mod-horizontal' style='flex:2'><div class='workspace-split mod-vertical' style='flex:1'><div id=rt1 class=workspace-tabs style='flex:1'>Top left</div><div id=rt2 class=workspace-tabs style='flex:1'>Top right</div></div><div id=rb class=workspace-tabs style='flex:1'>Bottom</div></div></div><div id=rs class=sidebar>Right sidebar</div><script>"+code+"</script><script>window.focusCount=0;window.unavailable=0;window.c=new PaneTest.RightSplitController({getRoot:()=>document.querySelector('#root'),focusLeftIfNeeded:()=>{focusCount++},onUnavailable:()=>{unavailable++}});</script>");
+const child=spawn(chrome,["--headless=new","--disable-gpu","--no-first-run","--disable-extensions","--no-default-browser-check","--remote-debugging-port=0","--user-data-dir="+join(dir,"profile"),"--window-size=1200,800",pathToFileURL(file).href],{windowsHide:true,stdio:"ignore"});
+let sock;
+try {
+    let port;
+    for(let i=0;i<120;i++){try{port=(await readFile(join(dir,"profile","DevToolsActivePort"),"utf8")).split(/\r?\n/)[0];break}catch{await sleep(100)}}
+    assert(port,"Chrome not ready");
+    let url;
+    for(let i=0;i<80;i++){const tabs=await (await fetch("http://127.0.0.1:"+port+"/json/list")).json();url=tabs.find(t=>t.url.includes("fixture.html"))?.webSocketDebuggerUrl;if(url)break;await sleep(100)}
+    assert(url);
+    sock=new WebSocket(url);await new Promise((ok,bad)=>{sock.onopen=ok;sock.onerror=bad});
+    let seq=0;const pending=new Map();
+    sock.onmessage=e=>{const m=JSON.parse(e.data);const x=pending.get(m.id);if(x){pending.delete(m.id);m.error?x[1](new Error(JSON.stringify(m.error))):x[0](m.result)}};
+    const cdp=(method,params={})=>new Promise((ok,bad)=>{const id=++seq;pending.set(id,[ok,bad]);sock.send(JSON.stringify({id,method,params}));});
+    const ev=async(expression)=>{const r=await cdp("Runtime.evaluate",{expression,returnByValue:true,awaitPromise:true});if(r.exceptionDetails)throw Error(r.exceptionDetails.text);return r.result.value};
+    for(let i=0;i<50&&!await ev("!!window.c");i++)await sleep(100);
+    assert(await ev("!!window.c"));
+    const settle=()=>sleep(120);
+    const pos=()=>ev("(()=>{const r=document.querySelector('.main-pane-right-toggle').getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()");
+    const state=()=>ev("(()=>{const el=s=>document.querySelector(s), rect=s=>el(s).getBoundingClientRect();return {collapsed:c.isCollapsed,right:getComputedStyle(el('#right')).display,root:rect('#root').width,left:rect('#left').width,sideL:rect('#ls').width,sideR:rect('#rs').width,nested:el('#right').querySelectorAll('.workspace-tabs').length,input:el('#input').value,styles:[el('#left').getAttribute('style'),el('#right').getAttribute('style')],button:rect('.main-pane-right-toggle').x}})()");
+    await settle();const initial=await state();assert.equal(initial.nested,3);assert.equal(initial.collapsed,false);
+    const click=async()=>{const p=await pos();await cdp("Input.dispatchMouseEvent",{type:"mousePressed",button:"left",clickCount:1,...p});await cdp("Input.dispatchMouseEvent",{type:"mouseReleased",button:"left",clickCount:1,...p});await settle()};
+    const drag=async(delta)=>{const p=await pos();await cdp("Input.dispatchMouseEvent",{type:"mousePressed",button:"left",clickCount:1,...p});await cdp("Input.dispatchMouseEvent",{type:"mouseMoved",button:"left",buttons:1,x:p.x+delta/2,y:p.y});await cdp("Input.dispatchMouseEvent",{type:"mouseMoved",button:"left",buttons:1,x:p.x+delta,y:p.y});await cdp("Input.dispatchMouseEvent",{type:"mouseReleased",button:"left",clickCount:1,x:p.x+delta,y:p.y});await settle()};
+    const collapsed=async()=>{const s=await state();assert.equal(s.collapsed,true);assert.equal(s.right,"none");assert(Math.abs(s.left-s.root)<2);assert.equal(s.sideL,initial.sideL);assert.equal(s.sideR,initial.sideR);assert.deepEqual(s.styles,initial.styles);assert.equal(s.nested,3);assert.equal(s.input,"unsaved draft");return s};
+    const expanded=async()=>{const s=await state();assert.equal(s.collapsed,false);assert.equal(s.right,"flex");assert(Math.abs(s.left-initial.left)<2);assert.deepEqual(s.styles,initial.styles);assert.equal(s.nested,3);assert.equal(s.input,"unsaved draft")};
+    await click();const hidden=await collapsed();assert(hidden.button>initial.button);
+    await click();await expanded();
+    await drag(70);await collapsed();
+    await drag(-70);await expanded();
+    await drag(15);await expanded();
+    await ev("c.toggle()");await settle();await collapsed();
+    await ev("c.revealIfHidden(document.querySelector('#rt2'))");await settle();await expanded();
+    await ev("c.toggle();c.refresh()");await settle();await collapsed();
+    await ev("c.setButtonVisible(false)");await settle();await expanded();
+    assert(await ev("document.querySelector('.main-pane-right-toggle').hidden"));
+    await ev("c.toggle()");await settle();await collapsed();
+    assert(await ev("document.querySelector('.main-pane-right-toggle').hidden"));
+    await ev("c.toggle();c.setButtonVisible(true)");await settle();await expanded();
+    assert(await ev("!document.querySelector('.main-pane-right-toggle').hidden"));
+    await ev("c.dispose()");await settle();assert(await ev("!document.querySelector('.main-pane-right-toggle') && getComputedStyle(document.querySelector('#right')).display==='flex' && !document.querySelector('#root').classList.contains('main-pane-right-collapsed')"));
+    assert(await ev("focusCount>=3"));
+    console.log("PASS actual Chromium click, drag, command, nested branches, unchanged widths/tabs/sidebars, reveal-on-focus, unload restoration");
+} finally {sock?.close();child.kill();}

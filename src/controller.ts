@@ -1095,6 +1095,11 @@ export class MainPaneController extends Component {
 	 * surviving tab of that same pane re-becomes the main leaf. Only when the
 	 * whole pane is gone does the designation fall back to auto-promote/clear.
 	 */
+	isMainPaneLeaf(leaf: WorkspaceLeaf): boolean {
+		const main = this.getMainLeaf();
+		return !!main && this.isSamePane(leaf, main);
+	}
+
 	private getMainLeaf(): WorkspaceLeaf | null {
 		if (this.mainLeaf && this.workspaceHasLeaf(this.mainLeaf)) {
 			this.syncPaneMembers(this.mainLeaf);
